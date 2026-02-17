@@ -1,0 +1,153 @@
+{
+  "project": {
+    "name": "HBD21 Crime Detection – High Accuracy Setup",
+    "task": "video_classification",
+    "num_classes": 4,
+    "classes": ["Assault", "Gun_Violence", "Sabotage", "Normal"],
+    "target_accuracy_percent": 99
+  },
+  "dataset": {
+    "name": "HBD21",
+    "type": "video",
+    "video_length_seconds": 9,
+    "frame_sampling": {
+      "method": "uniform",
+      "num_frames": 8
+    },
+    "preprocessing": {
+      "resize": [224, 224],
+      "normalize": "imagenet",
+      "augmentation": {
+        "random_resized_crop": true,
+        "horizontal_flip": true,
+        "color_jitter": true,
+        "random_grayscale": true,
+        "gaussian_blur": true
+      }
+    },
+    "split": {
+      "strategy": "stratified",
+      "train": 0.7,
+      "val": 0.15,
+      "test": 0.15,
+      "shuffle": true
+    }
+  },
+  "model": {
+    "architecture": "CNN + Temporal Attention",
+    "backbone": {
+      "name": "EfficientNet-B0",
+      "pretrained": true
+    },
+    "temporal_module": {
+      "type": "attention_pooling",
+      "input_features": 1280
+    },
+    "classifier": {
+      "hidden_dim": 512,
+      "dropout": 0.5,
+      "output_classes": 4
+    }
+  },
+  "training": {
+    "device": "cuda",
+    "gpu_memory_constraint_gb": 4,
+    "batch_size": 2,
+    "gradient_accumulation_steps": 4,
+    "mixed_precision": true,
+    "total_epochs": 40,
+    "stages": {
+      "stage1_feature_extraction": {
+        "epochs": 8,
+        "freeze_backbone": true,
+        "description": "Train attention + classifier only"
+      },
+      "stage2_partial_finetuning": {
+        "epochs": 12,
+        "unfreeze_last_backbone_blocks": 2,
+        "description": "Fine-tune higher-level CNN features"
+      },
+      "stage3_full_finetuning": {
+        "epochs": 20,
+        "unfreeze_entire_backbone": true,
+        "description": "Low-LR full model fine-tuning"
+      }
+    },
+    "loss_function": {
+      "type": "cross_entropy",
+      "label_smoothing": 0.1
+    },
+    "optimizer": {
+      "type": "AdamW",
+      "learning_rates": {
+        "stage1": {
+          "backbone": 0.0,
+          "head": 0.001
+        },
+        "stage2": {
+          "backbone": 0.00001,
+          "head": 0.0005
+        },
+        "stage3": {
+          "backbone": 0.000005,
+          "head": 0.0001
+        }
+      },
+      "weight_decay": 0.0001
+    },
+    "scheduler": {
+      "type": "CosineAnnealingLR",
+      "warmup_epochs": 3
+    },
+    "regularization": {
+      "dropout": 0.5,
+      "early_stopping": {
+        "monitor": "val_f1",
+        "patience": 7
+      }
+    }
+  },
+  "evaluation": {
+    "metrics": [
+      "accuracy",
+      "precision",
+      "recall",
+      "f1_score",
+      "roc_auc"
+    ],
+    "confusion_matrix": true,
+    "cross_validation": {
+      "enabled": true,
+      "folds": 5
+    }
+  },
+  "advanced_accuracy_boosters": {
+    "class_weighting": true,
+    "balanced_sampler": true,
+    "test_time_augmentation": {
+      "enabled": true,
+      "methods": ["horizontal_flip", "multi_crop"]
+    },
+    "ensemble": {
+      "enabled": true,
+      "models": [
+        "EfficientNet-B0 + Attention",
+        "ResNet18 + Attention"
+      ],
+      "strategy": "soft_voting"
+    }
+  },
+  "memory_optimizations": {
+    "enable_amp": true,
+    "cudnn_benchmark": true,
+    "clear_cuda_cache": true,
+    "optional_lower_resolution": [192, 192]
+  },
+  "notes": {
+    "important": [
+      "99% accuracy is extremely difficult on HBD21 without overfitting",
+      "Cross-validation + ensembling is mandatory to approach very high accuracy",
+      "Report test accuracy only on unseen data"
+    ]
+  }
+}
